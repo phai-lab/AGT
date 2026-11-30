@@ -3,7 +3,7 @@
 # AGT: Amodal 4D Reconstruction from Obstructed Driving Videos
 
 [![arXiv](https://img.shields.io/badge/arXiv-coming%20soon-b31b1b.svg)](#citation)
-[![Project Page](https://img.shields.io/badge/Project-Page-2ea44f.svg)](https://mrbxcd.github.io/p2603-website/)
+[![Project Page](https://img.shields.io/badge/Project-Page-2ea44f.svg)](https://agt4d.github.io/)
 [![Weights](https://img.shields.io/badge/%F0%9F%A4%97%20Weights-MRBSTUDIO%2FAGT-ffcc4d.svg)](https://huggingface.co/MRBSTUDIO/AGT)
 [![Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Dataset-AmodalDrive-ffcc4d.svg)](https://huggingface.co/datasets/MRBSTUDIO/AmodalDrive)
 
