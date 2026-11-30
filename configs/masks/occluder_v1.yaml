@@ -1,0 +1,66 @@
+sam3:
+  confidence_threshold: 0.1
+  proposal_filter:
+    max_area_fraction: 0.6
+    dedup_iou: 0.9
+    min_area_pixels: 64
+    min_score_by_role: {dashboard: 0.1, hood: 0.2, pillar: 0.2, object: 0.2}
+    max_candidates_by_role: {dashboard: 12, hood: 12, pillar: 8, object: 24}
+    panel_bottom_reach_fraction: 0.15
+    hood_min_width_fraction: 0.35
+  vocabulary:
+    - {phrase: car dashboard, role: dashboard}
+    - {phrase: instrument panel of a car seen from inside, role: dashboard}
+    - {phrase: dashboard, role: dashboard}
+    - {phrase: the dashboard of the car, role: dashboard}
+    - {phrase: dashboard below the windshield, role: dashboard}
+    - {phrase: top of the dashboard, role: dashboard}
+    - {phrase: car interior dashboard, role: dashboard}
+    - {phrase: car hood, role: hood}
+    - {phrase: car bonnet seen through the windshield, role: hood}
+    - {phrase: windshield pillar, role: pillar}
+    - {phrase: A-pillar of a car interior, role: pillar}
+    - {phrase: rearview mirror, role: object}
+    - {phrase: dashboard ornament, role: object}
+    - {phrase: figurine on the dashboard, role: object}
+    - {phrase: toy on the dashboard, role: object}
+    - {phrase: phone mount on the windshield, role: object}
+    - {phrase: device mounted on the windshield, role: object}
+    - {phrase: tissue box on the dashboard, role: object}
+    - {phrase: box on the dashboard, role: object}
+    - {phrase: windshield wiper, role: object}
+    - {phrase: sun visor, role: object}
+    - {phrase: paper on the dashboard, role: object}
+    - {phrase: card on the dashboard, role: object}
+    - {phrase: sticker on the windshield, role: object}
+    - {phrase: cloth on the dashboard, role: object}
+    - {phrase: watermark, role: object}
+    - {phrase: logo in the corner of the video, role: object}
+    - {phrase: TV channel logo, role: object}
+    - {phrase: timestamp text overlay, role: object}
+    - {phrase: on-screen text, role: object}
+    - {phrase: subtitle banner, role: object}
+
+verify:
+  verifier: qwen
+  model: Qwen/Qwen3.5-35B-A3B
+  revision: null
+  enable_thinking: false
+  maximum_retries: 2
+  candidates_per_request: 500
+  prompt_file: verify_prompt.md
+  schema_file: verify_schema.json
+
+postprocess:
+  bottom_opaque_ratio: 0
+  panel_edge:
+    degree: 3
+    ransac_iters: 500
+    inlier_tau_frac: 0.01
+    min_support_frac: 0.5
+    min_inlier_frac: 0.6
+    max_mad_frac: 0.02
+    seed: 0
+
+vote:
+  min_votes: 3

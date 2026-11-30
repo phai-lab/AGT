@@ -1,0 +1,12 @@
+AGT: Amodal 4D Reconstruction from Obstructed Driving Videos
+Copyright 2026 The AGT Authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software developed by Xiaomi Corporation and Tsinghua
+University (DGGT, https://xiaomi-research.github.io/dggt/), licensed under the
+Apache License, Version 2.0. The used files are vendored, with a small patch, in
+third_party/dggt/ together with their original LICENSE and NOTICE files.
+
+See THIRD_PARTY_NOTICES.md for further third-party components and for the
+licences of the model weights this code downloads or loads at run time.

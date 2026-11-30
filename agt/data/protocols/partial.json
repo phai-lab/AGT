@@ -1,0 +1,35 @@
+{
+  "context_s": [
+    0.0,
+    0.5,
+    1.0,
+    1.5
+  ],
+  "duration_rule": "T = frame_count * mean_frame_period; window fits if start + window_s <= T + period/2",
+  "frame_selection": "nearest_exposure_midpoint_within_half_mean_frame_period",
+  "frame_time": "exposure_midpoint",
+  "full_first_s": 0.0,
+  "grid": {
+    "geometry": "direct_anisotropic_full_frame",
+    "height": 294,
+    "mask_threshold": 0.5,
+    "resampler": "torch_interpolate_bilinear_antialias_align_corners_false_cpu_float32",
+    "rgb_quantization": "u8_div255_float32_resize_then_floor_clip01_times255_plus0.5",
+    "width": 518
+  },
+  "name": "clips",
+  "partial_last_s": 17.97,
+  "partial_starts_s": [
+    0.0,
+    9.0
+  ],
+  "pose_reference": "first_context_frame",
+  "pose_time": "exposure_midpoint",
+  "sample_hz": 10.0,
+  "schema": "clip_protocol_v1",
+  "t_norm": "(t - t_context_first) / (t_context_last - t_context_first)",
+  "version": "1",
+  "window_mode": "partial",
+  "window_s": 2.0,
+  "window_starts_s": null
+}

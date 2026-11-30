@@ -1,0 +1,17 @@
+{
+  "tau": 0.1,
+  "boundary_band": {
+    "band_px": 20,
+    "w_min": 0.02,
+    "n_groups": 16
+  },
+  "optimizer": {
+    "name": "Adam",
+    "eps": 1e-15,
+    "steps": 300,
+    "lr_opacity": 0.05,
+    "lr_color": 0.007,
+    "opacity_init": 0.1,
+    "w_lpips": 0.2
+  }
+}

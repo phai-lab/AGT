@@ -1,0 +1,19 @@
+schema_version: 1
+profile_id: night_v2
+adaptation: night_appearance_v1
+solid:
+  target_over_scene_mean: {dashboard: 0.06, hood: 0.06, object: 0.35, pillar: 0.06}
+  gain_clip: [0.01, 1.0]
+  desaturate: 0.2
+  white_balance_blend: 0.5
+  noise_sigma_display: 0.0
+  noise_seed: 0
+observation:
+  gain: 0.05
+hood_reflection:
+  reflectance: 0.0
+  blur_sigma_px: 6.0
+bloom:
+  threshold_linear: 0.6
+  blur_sigma_px: 12.0
+  gain: 0.0

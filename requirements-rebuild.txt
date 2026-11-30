@@ -1,0 +1,7 @@
+numpy==2.5.3
+scipy==1.18.1
+pillow==12.3.0
+av==18.1.0
+pyarrow==25.0.1
+h5py==3.16.0
+pyyaml

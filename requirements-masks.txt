@@ -1,0 +1,7 @@
+vllm==0.34.0
+jsonschema
+pillow>=10.1
+numpy
+scipy
+pyyaml
+av

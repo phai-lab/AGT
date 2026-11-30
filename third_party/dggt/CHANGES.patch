@@ -1,0 +1,15 @@
+diff --git a/third_party/TAPIP3D/models/encoders/cotracker_cnn.py b/third_party/TAPIP3D/models/encoders/cotracker_cnn.py
+index 07fcdd3..6f9ec3c 100644
+--- a/third_party/TAPIP3D/models/encoders/cotracker_cnn.py
++++ b/third_party/TAPIP3D/models/encoders/cotracker_cnn.py
+@@ -23,7 +23,9 @@ class CoTrackerCNNEncoder(nn.Module):
+         self.backbone = BasicEncoder(output_dim=output_dim, stride=stride)
+         if pretrained:
+             cotracker = torch.hub.load("facebookresearch/co-tracker", "cotracker3_offline")
+-            backbone_state_dict = cotracker.fnet.state_dict()
++            # hubconf returns a CoTrackerPredictor wrapper; fnet lives on the inner model
++            net = cotracker.model if hasattr(cotracker, "model") else cotracker
++            backbone_state_dict = net.fnet.state_dict()
+             self.backbone.load_state_dict(backbone_state_dict, strict=True)
+             del cotracker
+ 

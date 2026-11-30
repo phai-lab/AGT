@@ -1,0 +1,15 @@
+{
+  "tau": 0.1,
+  "position": 0,
+  "base_model": "black-forest-labs/FLUX.1-Fill-dev",
+  "base_revision": "358293da0354175698b67ec8299acf928313a78a",
+  "dtype": "bfloat16",
+  "prompt": "a dashcam video of a street, realistic, consistent with the surrounding frames",
+  "sampling": {
+    "strength": 1.0,
+    "steps": 50,
+    "guidance_scale": 30.0,
+    "max_sequence_length": 512,
+    "seed": 0
+  }
+}
