@@ -12,59 +12,23 @@ import time
 import numpy as np
 
 from . import interp as interp_vectorized
-from .outputs import write_clip, write_depth_clip, write_input_depth, write_meta, write_depth_meta
+from .outputs import write_clip, write_depth_clip, write_meta, write_depth_meta
 from .pose_rule import interpolate_poses
 
-CONTEXT_POSITIONS = [0, 5, 10, 15]
-POSITIONS = list(range(16))
 TARGET_SIZE = 518
 GRID = (518, 294)
 SKY_LABEL = 10
 PRECISION = {'matmul': False, 'cudnn': True}
 SKY_PRECISION = {'matmul': False, 'cudnn': False}
-TRACKING_MODEL = 'tracking_model.pth'
-TRACK_SEQ_LEN = 2
+MOTION_HEAD = 'motion_head.pth'
+MOTION_SEQ_LEN = 2
 INTERVAL, VIEWS = 5, 1
 DY_THRESHOLD, DY_MIN_PIXELS = 0.95, 500
-RENDER_CAMERAS_FILE = 'render_cameras.npz'
-RENDER_SKY_FILE = 'render_sky.npz'
+OBSERVABILITY_FILE = 'observability.npz'
 
 
-def write_render_cameras(clip_dir, w2c, K, t_norm, positions, context_positions) -> dict:
-    w2c = np.asarray(w2c, np.float32); K = np.asarray(K, np.float32)
-    n = len(positions)
-    if w2c.shape != (n, 4, 4) or K.shape != (n, 3, 3) or len(t_norm) != n:
-        raise ValueError(f'render cameras {w2c.shape} / {K.shape} / {len(t_norm)} for {n} targets')
-    arrays = {'w2c': w2c, 'c2w': np.linalg.inv(w2c.astype(np.float64)), 'K': K,
-              't_norm': np.asarray(t_norm, np.float64), 'positions': np.asarray(positions, np.int64),
-              'context_positions': np.asarray(context_positions, np.int64)}
-    clip_dir = Path(clip_dir); clip_dir.mkdir(parents=True, exist_ok=True)
-    temp = clip_dir / ('.' + RENDER_CAMERAS_FILE)
-    np.savez_compressed(temp, **arrays)
-    temp.replace(clip_dir / RENDER_CAMERAS_FILE)
-    return arrays
-
-
-def render_sky(seg, rgb) -> np.ndarray:
-    import torch
-    from .sky import slide_inference
-    out = []
-    for frame in np.asarray(rgb):
-        image = (np.clip(frame, 0, 1) * 255).round().astype(np.uint8)
-        with precision(**SKY_PRECISION), torch.inference_mode():
-            labels = slide_inference(seg, image[..., ::-1].copy(), 'cuda', torch.float32)
-        out.append(np.asarray(labels) == SKY_LABEL)
-    return np.stack(out)
-
-
-def write_render_sky(clip_dir, sky, positions) -> None:
-    sky = np.asarray(sky)
-    if sky.shape != (len(positions), GRID[1], GRID[0]) or sky.dtype != bool:
-        raise ValueError(f'render sky {sky.shape} {sky.dtype}')
-    clip_dir = Path(clip_dir); clip_dir.mkdir(parents=True, exist_ok=True)
-    temp = clip_dir / ('.' + RENDER_SKY_FILE)
-    np.savez_compressed(temp, sky=sky.astype(np.uint8), positions=np.asarray(positions, np.int64))
-    temp.replace(clip_dir / RENDER_SKY_FILE)
+def rendered_positions(input_positions) -> list:
+    return list(range(input_positions[0], input_positions[-1] + 1))
 
 
 def plain_gate(t, t0, alpha, gamma0=1, gamma1=0.1):
@@ -123,10 +87,10 @@ def interp_frame_index(context_positions, positions) -> list:
     return list(positions)
 
 
-def track_interpolate(interp_all, track_model, ext, k, xyz, gs, dy, conf, mask, images, depth, seed: int) -> dict:
+def move_dynamic(interp_all, motion_model, ext, k, xyz, gs, dy, conf, mask, images, depth, seed: int) -> dict:
     np.random.seed(seed)
     (ext_i, k_i, point_map, gs_map, dy_map, gs_conf, bg_mask, _, _, _, _) = interp_all(
-        ext, k, xyz, gs, dy, conf, mask, images, None, depth[0].unsqueeze(0), track_model, INTERVAL, VIEWS)
+        ext, k, xyz, gs, dy, conf, mask, images, None, depth[0].unsqueeze(0), motion_model, INTERVAL, VIEWS)
     return {'extrinsics': ext_i, 'intrinsics': k_i, 'point_map': point_map, 'gs_map': gs_map, 'dy_map': dy_map,
             'gs_conf': gs_conf, 'bg_mask': bg_mask}
 
@@ -194,7 +158,7 @@ def counting_filter_dense_points(points, radius=0.2, min_neighbors=10, min_total
     return filtered
 
 
-def load_tracker(dggt_root, ckpt) -> dict:
+def load_motion_head(dggt_root, ckpt) -> dict:
     import importlib
     import importlib.util
     copy, ckpt = Path(dggt_root).resolve(), Path(ckpt)
@@ -207,46 +171,42 @@ def load_tracker(dggt_root, ckpt) -> dict:
     spec.loader.exec_module(module)
     model = inference_utils.load_model(str(ckpt))
     model.to('cuda')
-    model.seq_len = TRACK_SEQ_LEN
+    model.seq_len = MOTION_SEQ_LEN
     module.filter_dense_points = counting_filter_dense_points
     return {'interp_all': interp_vectorized.bind(module), 'model': model, 'probe': _Probe(module)}
 
 
-def tracked_sources(tracker, ext, k, xyz, gs, dy, conf, mask, images, depth, seed, context_positions):
+def motion_sources(motion_head, ext, k, xyz, gs, dy, conf, mask, images, depth, seed, context_positions):
     import torch
-    probe = tracker['probe']
+    probe = motion_head['probe']
     probe.reset()
     dy_pixels = int((dy.sigmoid() > DY_THRESHOLD)[0, 0].count_nonzero())
-    diag = {'seed': seed, 'dy_pixels_ctx0': dy_pixels, 'tracking': dy_pixels > DY_MIN_PIXELS}
+    diag = {'seed': seed, 'dynamic_pixels_input0': dy_pixels, 'moves_objects': dy_pixels > DY_MIN_PIXELS}
     start = time.perf_counter()
     try:
-        src = track_interpolate(tracker['interp_all'], tracker['model'], ext, k, xyz, gs, dy, conf, mask, images, depth, seed)
+        src = move_dynamic(motion_head['interp_all'], motion_head['model'], ext, k, xyz, gs, dy, conf, mask, images,
+                           depth, seed)
     except UnboundLocalError as error:
-        if not (diag['tracking'] and probe.fits and probe.fits[0]['clusters'] == 0 and not probe.calls):
+        if not (diag['moves_objects'] and probe.fits and probe.fits[0]['clusters'] == 0 and not probe.calls):
             raise
         src, diag['fallback'] = None, f'repeat: interp_all {type(error).__name__} ({error}) with no cluster on input 0'
     if torch.cuda.is_available():
         torch.cuda.synchronize()
     diag.update({'interp_all_seconds': time.perf_counter() - start, 'dbscan_clusters': [f['clusters'] for f in probe.fits],
-                 'objects': probe.fits[0]['clusters'] if probe.fits else 0, 'tracker_calls': probe.calls})
+                 'objects': probe.fits[0]['clusters'] if probe.fits else 0, 'motion_head_calls': probe.calls})
     return src, diag
 
 
 def render(model, images, sky, times, validity, target_times, target_positions, context_positions,
-           tracker=None, seed=None, v_z_tol=None, attention_mask=None, online_v_semantics='depth_consistency'):
+           motion_head=None, seed=None, v_z_tol=None, attention_mask=None):
     import torch
     from gsplat.rendering import rasterization
     from dggt.utils.geometry import unproject_depth_map_to_point_map
     from dggt.utils.gs import concat_list, get_split_gs
     from dggt.utils.pose_enc import pose_encoding_to_extri_intri
-    from ..model.runtime import online_visibility_camera, predict
+    from ..model.runtime import predict, render_visibility
     pred, online_v = predict(model, images, ~validity, **({'attention_mask': attention_mask} if attention_mask is not None else {}),
                              **({'z_tol': v_z_tol} if v_z_tol is not None else {}))
-    exported_v = online_v
-    if online_v_semantics == 'camera_only':
-        exported_v = online_visibility_camera(pred, images, ~validity)['V']
-    elif online_v_semantics != 'depth_consistency':
-        raise ValueError('online_v_semantics must be depth_consistency or camera_only')
     h, w = images.shape[-2:]
     ext, k = pose_encoding_to_extri_intri(pred['pose_enc'], (h, w)); ext = ext[0]; k = k[0]
     xyz = torch.from_numpy(unproject_depth_map_to_point_map(pred['depth'][0], ext, k)[None]).to(images.device).float()
@@ -262,10 +222,10 @@ def render(model, images, sky, times, validity, target_times, target_positions, 
     ext_t = torch.as_tensor(ext_np, dtype=ext.dtype, device=ext.device)
     k_t = torch.as_tensor(k_np, dtype=k.dtype, device=k.device)
     dynamic_from = previous_context(context_positions, target_positions)
-    src, track_diag = None, None
-    if tracker is not None:
+    src, motion_diag = None, None
+    if motion_head is not None:
         frame_of = interp_frame_index(context_positions, target_positions)
-        src, track_diag = tracked_sources(tracker, ext, k, xyz, gs, dy, conf, mask, images, pred['depth'], seed,
+        src, motion_diag = motion_sources(motion_head, ext, k, xyz, gs, dy, conf, mask, images, pred['depth'], seed,
                                           context_positions)
     renders, alphas, depths = [], [], []
     for j in range(len(target_positions)):
@@ -290,14 +250,22 @@ def render(model, images, sky, times, validity, target_times, target_positions, 
     alpha = torch.cat(alphas); foreground = torch.cat(renders)
     background = model.sky_model.forward_with_new_pose(images, ext, k, ext_t, k_t)
     out = alpha * foreground + (1 - alpha) * background
+    depth = torch.cat(depths)
+    ctx = list(context_positions)
+    unobserved = torch.zeros(depth.shape, dtype=torch.bool, device=depth.device)
+    held_out = [j for j, p in enumerate(target_positions) if p not in ctx]
+    for j, p in enumerate(target_positions):
+        if p in ctx:
+            unobserved[j] = ~online_v[0, ctx.index(p)]
+    if held_out:
+        observed = render_visibility(pred['depth'][..., 0], k[None], ext[None], depth[held_out][None], k_t[held_out][None],
+                                     ext_t[held_out][None], ~validity,
+                                     z_tol=model._options['v_z_tol'] if v_z_tol is None else v_z_tol)
+        unobserved[held_out] = ~observed[0]
     diag = {'sources': int(mask.sum()), 'alpha_mean': float(alpha.mean())}
-    if track_diag is not None:
-        diag['tracking'] = track_diag
-    auxiliary = {'depth': torch.cat(depths), 'alpha': alpha[..., 0],
-                 'online_v': exported_v[0].to(torch.uint8), 'gate_v': online_v[0].to(torch.uint8),
-                 'opacity_u8': (alpha[..., 0].clamp(0, 1) * 255).round().to(torch.uint8),
-                 'input_depth': pred['depth'][0, ..., 0], 'input_pose_enc': pred['pose_enc'][0],
-                 'input_ext': ext[:, :3, :], 'input_K': k, 'render_w2c': ext_t, 'render_K': k_t}
+    if motion_diag is not None:
+        diag['motion_head'] = motion_diag
+    auxiliary = {'depth': depth, 'alpha': alpha[..., 0], 'gate_v': online_v[0].to(torch.uint8), 'unobserved': unobserved}
     return out, diag, auxiliary
 
 
@@ -339,10 +307,10 @@ def run_render(args) -> None:
     masks = open_masks(args)
     seg = load_segformer(args.segformer)
     model = build_model(config, args.checkpoint, args.checkpoint_dir)
-    tracker = None
-    if not args.no_tracking:
-        ckpt = args.tracking_checkpoint or Path(args.checkpoint_dir or 'checkpoints') / TRACKING_MODEL
-        tracker = load_tracker(DGGT_ROOT, ckpt)
+    motion_head = None
+    if args.input_frames is None or rendered_positions(args.input_frames) != args.input_frames:
+        ckpt = args.motion_head or Path(args.checkpoint_dir or 'checkpoints') / MOTION_HEAD
+        motion_head = load_motion_head(DGGT_ROOT, ckpt)
     versions = {}
     for name in ('torch', 'torchvision', 'gsplat', 'numpy', 'scipy', 'pillow', 'transformers'):
         try:
@@ -353,30 +321,20 @@ def run_render(args) -> None:
     record = {'command': ' '.join(sys.argv), 'started_utc': datetime.now(timezone.utc).isoformat(),
               'python': sys.version.split()[0], 'packages': versions, 'gpu': torch.cuda.get_device_name(0),
               'config': config, 'masks': args.masks, 'mask_dilate': args.mask_dilate,
-              'tracking': not args.no_tracking, 'input_frames': args.input_frames,
-              'online_v_semantics': args.online_v_semantics, 'v_z_tol': v_z_tol,
-              'export_render_cameras': args.export_render_cameras, 'export_render_sky': args.export_render_sky}
+              'input_frames': args.input_frames, 'v_z_tol': v_z_tol}
     (out / f'render.{tag}.json').write_text(json.dumps(record, indent=1) + '\n')
     log = (out / f'runtime.{tag}.jsonl').open('a')
     writer = ThreadPoolExecutor(max_workers=2)
     pending = []
-    dense = args.input_frames == 'all'
     for clip_id in _clips(inputs, args.shard, args.limit):
-        done = [out / clip_id / n for n in ('frames.npz', 'depth.npz', 'ab_maps.npz')]
-        done += [] if dense else [out / clip_id / 'input_depth.json']
-        done += [out / clip_id / RENDER_CAMERAS_FILE] if args.export_render_cameras else []
-        done += [out / clip_id / RENDER_SKY_FILE] if args.export_render_sky else []
+        done = [out / clip_id / n for n in ('frames.npz', 'depth.npz', OBSERVABILITY_FILE)]
         if all(p.is_file() for p in done):
             continue
         try:
             clip = json.loads((inputs / clip_id / 'clip.json').read_text())
-            ctx = clip['context_positions']
-            if ctx != CONTEXT_POSITIONS or [clip['roles'][p] for p in POSITIONS] != \
-                    ['context' if p in ctx else 'interp' for p in POSITIONS]:
-                raise ValueError(f'input frames {ctx} / roles do not match the 4 + 12 layout')
-            targets = POSITIONS
-            if dense:
-                ctx = targets = list(range(len(clip['frame_files'])))
+            ctx = list(args.input_frames or clip['context_positions'])
+            targets = rendered_positions(ctx)
+            held_out = targets != ctx
             occluder_mask, attention_np = masks.load(clip)
             validity_np = ~occluder_mask
             torch.cuda.synchronize(); start = time.perf_counter()
@@ -398,14 +356,13 @@ def run_render(args) -> None:
             sky = torch.from_numpy(np.stack(skies)).cuda()
             validity = torch.from_numpy(validity_np)[None, None].expand(1, len(ctx), -1, -1).contiguous().cuda()
             t_norm = torch.tensor(clip['t_norm'], dtype=torch.float64, device='cuda')
-            if dense:
-                t_norm = (t_norm - t_norm[0]) / (t_norm[-1] - t_norm[0])
+            t_norm = (t_norm - t_norm[ctx[0]]) / (t_norm[ctx[-1]] - t_norm[ctx[0]])
             attention_mask = torch.from_numpy(attention_np)[None, None].expand(1, len(ctx), -1, -1).to(images.device)
             with precision(**PRECISION), torch.no_grad():
                 rgb, diag, aux = render(model, images, sky, t_norm[ctx], validity, t_norm[targets], targets, ctx,
-                                        tracker=tracker, seed=clip_seed(clip_id) if tracker else None,
-                                        v_z_tol=v_z_tol, attention_mask=attention_mask,
-                                        online_v_semantics=args.online_v_semantics)
+                                        motion_head=motion_head if held_out else None,
+                                        seed=clip_seed(clip_id) if held_out else None,
+                                        v_z_tol=v_z_tol, attention_mask=attention_mask)
                 rgb = rgb.clamp(0, 1).float()
             torch.cuda.synchronize(); seconds = time.perf_counter() - start
             rgb = rgb.cpu().numpy().astype(np.float32)
@@ -413,20 +370,10 @@ def run_render(args) -> None:
                 raise ValueError(f'render {rgb.shape}, finite={np.isfinite(rgb).all()}')
             depth_np = aux['depth'].float().cpu().numpy(); alpha_np = aux['alpha'].float().cpu().numpy()
             write_depth_clip(out, clip_id, depth_np, alpha_np, targets)
-            if args.export_render_cameras:
-                write_render_cameras(out / clip_id, aux['render_w2c'].cpu().numpy(), aux['render_K'].cpu().numpy(),
-                                     t_norm[targets].double().cpu().numpy(), targets, ctx)
-            if args.export_render_sky:
-                write_render_sky(out / clip_id, render_sky(seg, rgb), targets)
             clip_out = out / clip_id
             clip_out.mkdir(parents=True, exist_ok=True)
-            np.savez_compressed(clip_out / 'ab_maps.npz', online_v=aux['online_v'].cpu().numpy(),
-                                gate_v=aux['gate_v'].cpu().numpy(), opacity=aux['opacity_u8'].cpu().numpy(),
-                                context_positions=np.asarray(ctx), positions=np.asarray(targets))
-            if not dense:
-                write_input_depth(out, clip, aux['input_depth'].float().cpu().numpy(),
-                                  aux['input_pose_enc'].float().cpu().numpy(), aux['input_ext'].float().cpu().numpy(),
-                                  aux['input_K'].float().cpu().numpy())
+            np.savez_compressed(clip_out / OBSERVABILITY_FILE, unobserved=aux['unobserved'].cpu().numpy().astype(np.uint8),
+                                positions=np.asarray(targets), input_positions=np.asarray(ctx))
             pending.append((clip_id, writer.submit(write_clip, out, clip_id, rgb, targets)))
             log.write(json.dumps({'clip_id': clip_id, 'seconds': seconds,
                                   'peak_vram_gb': torch.cuda.max_memory_allocated() / 1e9,
@@ -458,8 +405,8 @@ def run_finalize(args) -> None:
     if missing:
         raise SystemExit(f'{len(missing)} clips without renders, e.g. {missing[:3]}; see runtime.*.jsonl')
     first = json.loads(next(iter(sorted(out.glob('render.*.json')))).read_text())
-    positions = POSITIONS if first['input_frames'] == 'context' else \
-        list(range(len(json.loads((inputs / manifest['clips'][0] / 'clip.json').read_text())['frame_files'])))
+    clip = json.loads((inputs / manifest['clips'][0] / 'clip.json').read_text())
+    positions = rendered_positions(first['input_frames'] or clip['context_positions'])
     write_meta(out, manifest['clips'], positions, {'method': 'agt', 'config': first['config']})
     write_depth_meta(out, manifest['clips'], positions, {'method': 'agt'})
     print(json.dumps({'out': str(out), 'clips': len(manifest['clips'])}))
@@ -475,29 +422,23 @@ def main(argv=None) -> None:
     p.add_argument('--checkpoint-dir', default='checkpoints', help='directory with the released and third-party weights')
     p.add_argument('--segformer', default='nvidia/segformer-b5-finetuned-cityscapes-1024-1024',
                    help='SegFormer-B5 Cityscapes: Hugging Face id or local directory')
-    p.add_argument('--tracking-checkpoint', help=f'TAPIP3D checkpoint (default <checkpoint-dir>/{TRACKING_MODEL})')
+    p.add_argument('--motion-head', help=f'motion head checkpoint (default <checkpoint-dir>/{MOTION_HEAD})')
     p.add_argument('--masks', choices=('dataset', 'dir', 'images'), default='dataset',
                    help='dataset: predicted masks of the AmodalDrive data root; dir: per-clip npz from tools/make_masks.py; '
                         'images: <mask-dir>/<clip_id>.png (255 = occluder)')
     p.add_argument('--data-root', help='AmodalDrive data root (--masks dataset)')
     p.add_argument('--mask-dir')
     p.add_argument('--mask-dilate', type=int, default=0, help='mask dilation radius in pixels on the 294x518 grid')
-    p.add_argument('--no-tracking', action='store_true', help='interpolated frames reuse the previous input frame')
-    p.add_argument('--input-frames', choices=('context', 'all'), default='context',
-                   help='context: inputs 0/5/10/15, render 0..15; all: every frame is an input and is rendered '
-                        '(needs --no-tracking)')
-    p.add_argument('--online-v-semantics', choices=('depth_consistency', 'camera_only'), default='depth_consistency',
-                   help='semantics of the exported input-frame V in ab_maps.npz (the gate always uses depth consistency)')
-    p.add_argument('--export-render-cameras', action='store_true', help='write render_cameras.npz per clip')
-    p.add_argument('--export-render-sky', action='store_true', help='write render_sky.npz (SegFormer on the renders)')
+    p.add_argument('--input-frames', type=int, nargs='+',
+                   help='positions of the input frames in the clip (default: context_positions of clip.json); the frames '
+                        'from the first to the last input are rendered, and the motion head moves the dynamic Gaussians '
+                        'to the frames between the inputs')
     p.add_argument('--shard', help='i/n: every n-th clip from i (run finalize after all shards)')
     p.add_argument('--limit', type=int, help='render only the first n clips')
     args = p.parse_args(argv)
     if args.config is None:
         from ..model.build import DEFAULT_CONFIG
         args.config = DEFAULT_CONFIG
-    if args.input_frames == 'all' and not args.no_tracking:
-        p.error('--input-frames all needs --no-tracking')
     if args.step == 'render':
         run_render(args)
     else:

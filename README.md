@@ -29,7 +29,7 @@
 AGT reconstructs a complete 4D Gaussian scene from a driving video whose every frame is partly hidden by the hood,
 the dashboard, windshield reflections or watermarks.
 
-- **Amodal geometry recovery.** The occluder mask masks the occluder tokens in the attention layers, so that the
+- **Amodal geometry recovery.** The occluder mask masks the occluder tokens in the global attention layers, so that the
   feed-forward model recovers cameras, depth and motion from the obstructed frames in a single pass.
 - **Observed appearance reconstruction.** The observability of every pixel is computed from this geometry, and
   appearance is reconstructed only in the observed regions.
@@ -86,7 +86,7 @@ The AGT weights are hosted at [MRBSTUDIO/AGT](https://huggingface.co/MRBSTUDIO/A
 ```bash
 hf download MRBSTUDIO/AGT agt_reconstruction.safetensors agt_completion_lora.safetensors --local-dir checkpoints/
 hf download zbww/tapip3d tapip3d_final.pth --local-dir checkpoints/
-mv checkpoints/tapip3d_final.pth checkpoints/tracking_model.pth
+mv checkpoints/tapip3d_final.pth checkpoints/motion_head.pth
 ```
 
 | File | Content | Size |
@@ -99,8 +99,7 @@ FLUX.1-Fill-dev and SegFormer are loaded from the Hugging Face Hub, or from loca
 
 ## Demo
 
-The example clips of the project page are part of the dataset repository. Each case has 20 obstructed frames, an
-occluder mask and the clip metadata. Run the commands from the repository root.
+The example clips of the project page are part of the dataset repository. Run the commands from the repository root.
 
 ```bash
 hf download MRBSTUDIO/AmodalDrive --repo-type dataset --include "examples/*" --local-dir AmodalDrive
@@ -116,7 +115,7 @@ Outputs are rendered at 518x294.
 
 ## Inference on your own video
 
-Cut a 20-frame clip from the video:
+Cut a clip from the video:
 
 ```bash
 python tools/prepare_clip.py --video drive.mp4 --start 12 --out work/export
@@ -138,13 +137,13 @@ python inference.py --export work/export --mask-dir work/masks --out outputs/my_
     --completion-python "$(conda run -n agt-completion which python)"
 ```
 
-The output directory holds the rendered frames, depth and opacity of every clip.
+The output directory holds the rendered frames and depth of every clip.
 
 ## Evaluation
 
 Build the benchmark first, see [Dataset](#dataset). Both commands use the precomputed occluder masks of AmodalDrive.
 
-**AGT without completion** (colour, depth and region metrics):
+**AGT without completion**:
 
 ```bash
 python -m agt.recon.reconstruct render --inputs AmodalDrive/exports/test --out outputs/test_feedforward \
@@ -159,11 +158,11 @@ python eval/score.py --config configs/eval/test_waymo.json --data-root AmodalDri
 python inference.py --export AmodalDrive/exports/test --masks dataset --data-root AmodalDrive \
     --out outputs/test_full --completion-python "$(conda run -n agt-completion which python)"
 python eval/score.py --config configs/eval/test_waymo.json --data-root AmodalDrive \
-    --export AmodalDrive/exports/test --method outputs/test_full/final --out scores/test_full --tables A1 A2 B
+    --export AmodalDrive/exports/test --method outputs/test_full/final --out scores/test_full
 ```
 
-`--clips ID ...` restricts `inference.py` to a subset of the export. AGT is scored on the colour and region tables
-(`--tables A1 A2 B`). `configs/eval/val_waymo.json` scores the validation export (`--split val`).
+`--clips ID ...` restricts `inference.py` to a subset of the export. `configs/eval/val_waymo.json` scores the
+validation export.
 
 ## Dataset
 
@@ -233,12 +232,11 @@ This code builds on the following projects. We thank their authors.
 - [VGGT](https://github.com/facebookresearch/vggt): the geometry backbone of DGGT.
 - [gsplat](https://github.com/nerfstudio-project/gsplat): Gaussian rasterization.
 - [FLUX.1-Fill](https://huggingface.co/black-forest-labs/FLUX.1-Fill-dev): the image completion model.
-- [TAPIP3D](https://github.com/zbw001/TAPIP3D) and [CoTracker](https://github.com/facebookresearch/co-tracker): point tracking.
+- [TAPIP3D](https://github.com/zbw001/TAPIP3D) and [CoTracker](https://github.com/facebookresearch/co-tracker): the motion head.
 - [SAM 3](https://github.com/facebookresearch/sam3) and [Qwen3.5](https://huggingface.co/Qwen/Qwen3.5-35B-A3B): occluder mask generation.
 - [Waymo Open Dataset](https://waymo.com/open/), [nuScenes](https://www.nuscenes.org/), [Argoverse 2](https://www.argoverse.org/av2.html), [BDD100K](https://www.vis.xyz/bdd100k/) and [MM-AU](https://github.com/jeffreychou777/LOTVS-MM-AU): data sources.
 
 ## License
 
-- **Code**: Apache License 2.0, see `LICENSE`. Vendored third-party code keeps its own license, see `NOTICE` and
-  `THIRD_PARTY_NOTICES.md`.
+- **Code**: Apache License 2.0, see `LICENSE`. Vendored third-party code keeps its own license, see `NOTICE`.
 - **Weights and dataset**: CC BY-NC 4.0.

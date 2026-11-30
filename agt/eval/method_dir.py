@@ -6,8 +6,6 @@ from pathlib import Path
 import numpy as np
 
 FRAMES = 20
-CONTEXT = [0, 5, 10, 15]
-GRID_HW = (294, 518)
 DEPTH_SEMANTICS = 'normalized_expected_camera_z'
 
 
@@ -33,21 +31,6 @@ def select_scored(output, n_samples, scored_positions):
     return rgb[[positions.index(p) for p in scored_positions]]
 
 
-def checked_map(kind, array, positions):
-    if array.shape != (len(positions), *GRID_HW):
-        raise ValueError('auxiliary map grid mismatch')
-    if kind == 'online_v':
-        if not np.isin(array, (0, 1)).all():
-            raise ValueError('online_v must be binary')
-        return array.astype(bool)
-    if kind == 'opacity':
-        if array.dtype == np.uint8:
-            return array.astype(np.float32)/255
-        if array.dtype.kind != 'f' or not np.isfinite(array).all() or np.any((array < 0) | (array > 1)):
-            raise ValueError('opacity must be finite [0,1] or uint8')
-    return array
-
-
 class MethodDirectory:
     def __init__(self, root):
         self.root = Path(root)
@@ -57,7 +40,6 @@ class MethodDirectory:
         self.depth = json.loads(path.read_text()) if path.is_file() else None
         if self.depth is not None and self.depth.get('semantics') != DEPTH_SEMANTICS:
             raise ValueError(f'{path}: depth semantics must be {DEPTH_SEMANTICS!r}')
-        self.has_input_depth = any(self.root.glob('*/input_depth.json'))
 
     def predict(self, clip: dict) -> dict:
         entry = self.meta['files'].get(clip['clip_id'])
@@ -86,27 +68,3 @@ class MethodDirectory:
         if depth.shape[0] != len(positions) or tuple(depth.shape[2:0:-1]) != tuple(self.depth['native_resolution']):
             raise ValueError(f'{path}: depth {depth.shape} != {len(positions)} x {self.depth["native_resolution"]}')
         return {'depth': depth, 'alpha': alpha, 'positions': positions}
-
-    def input_depth(self, clip_id: str):
-        root = self.root / clip_id
-        if not (root / 'input_depth.json').is_file():
-            return None
-        with np.load(root / 'input_depth.npz', allow_pickle=False) as z:
-            depth = z['depth']
-        if depth.dtype != np.float16 or depth.ndim != 3 or depth.shape[0] != 4:
-            raise ValueError(f'{root}: input depth must be float16 [4,H,W]')
-        if not np.isfinite(depth).all() or np.any(depth <= 0):
-            raise ValueError(f'{root}: input depth must be finite and positive')
-        return depth
-
-    def aux(self, clip, *, pass_number=1):
-        path = self.root / clip['clip_id'] / 'ab_maps.npz'
-        if not path.is_file():
-            return [], dict(status='N/A', reason='method supplied no auxiliary maps')
-        with np.load(path, allow_pickle=False) as handle:
-            positions = handle['positions'].tolist(); contexts = handle['context_positions'].tolist()
-            if positions != list(range(16)) or contexts != CONTEXT:
-                raise ValueError('auxiliary maps protocol positions mismatch')
-            maps = [dict(kind=kind, **{'pass': pass_number}, positions=ps, array=checked_map(kind, handle[kind], ps))
-                    for kind, ps in [('opacity', positions), ('online_v', contexts)]]
-        return maps, dict(status='ok', positions=positions, context_positions=contexts)

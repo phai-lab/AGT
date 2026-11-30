@@ -95,7 +95,7 @@ def visibility(depth, K, c2w, mask, source_indices=None, *, alpha=None, z_tol=Z_
 
 
 @torch.no_grad()
-def visibility_camera(depth, K, c2w, mask, source_indices=None, *, alpha=None, a_tol=A_TOL, **unused):
+def visibility_camera(depth, K, c2w, mask, source_indices=None, *, alpha=None, a_tol=A_TOL):
     b, t, h, w = depth.shape
     if mask.shape != depth.shape or K.shape != (b, t, 3, 3) or c2w.shape != (b, t, 4, 4):
         raise ValueError('visibility: depth/mask/camera shape mismatch')

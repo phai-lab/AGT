@@ -33,8 +33,7 @@ def prepare_case(case: Path, out: Path):
     index = case.parent / 'index.json'
     if index.is_file():
         info = next((c for c in json.loads(index.read_text())['cases'] if c['clip_id'] == clip_id), {})
-    dense = info.get('input_positions', clip['context_positions']) == list(range(len(clip['frame_files'])))
-    return export, masks, info.get('mask', {}).get('dilate_px', 0), dense
+    return export, masks, info.get('mask', {}).get('dilate_px', 0), info.get('input_positions')
 
 
 def subset_export(export: Path, clips, out: Path) -> Path:
@@ -81,25 +80,25 @@ def main(argv=None):
     p.add_argument('--clips', nargs='+', help='with --export: only these clip ids')
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--checkpoint-dir', type=Path, default=REPO / 'checkpoints',
-                   help='agt_reconstruction.safetensors, agt_completion_lora.safetensors, tracking_model.pth')
+                   help='agt_reconstruction.safetensors, agt_completion_lora.safetensors, motion_head.pth')
     p.add_argument('--segformer', default=None, help='SegFormer-B5 Cityscapes: local directory or hub id')
     p.add_argument('--flux', default=None, help='FLUX.1-Fill-dev: local diffusers directory or hub id')
     p.add_argument('--completion-python', default=sys.executable, help='python of the completion environment')
     p.add_argument('--mask-dilate', type=int, default=None,
                    help='mask dilation in pixels (default: the case setting; 4 for --masks dir; 0 for --masks dataset)')
-    p.add_argument('--input-frames', choices=('context', 'all'), default=None,
-                   help='context: frames 0/5/10/15 are the inputs and frames 0-15 are rendered; all: every frame '
-                        'is an input and is rendered (default: the case setting; context for --export)')
+    p.add_argument('--input-frames', type=int, nargs='+', default=None,
+                   help='positions of the input frames; the frames from the first to the last input are rendered '
+                        '(default: the case setting; the input frames of clip.json for --export)')
     p.add_argument('--reconstruction-only', action='store_true')
-    p.add_argument('--keep-captures', action='store_true', help='keep the large capture files of step 5')
+    p.add_argument('--keep-captures', action='store_true', help='keep the large capture files of the scene optimization')
     args = p.parse_args(argv)
     out = args.out.resolve()
     ckpt = args.checkpoint_dir.resolve()
     if args.case:
-        export, masks, dilate, dense = prepare_case(args.case.resolve(), out)
+        export, masks, dilate, inputs = prepare_case(args.case.resolve(), out)
         mask_kind = 'images'
     else:
-        export, dense = args.export.resolve(), False
+        export, inputs = args.export.resolve(), None
         if args.clips:
             export = subset_export(export, args.clips, out)
         if args.masks == 'dataset':
@@ -113,25 +112,23 @@ def main(argv=None):
     if args.case:
         location = ['--mask-dir', masks]
     dilate = dilate if args.mask_dilate is None else args.mask_dilate
-    dense = dense if args.input_frames is None else args.input_frames == 'all'
+    inputs = inputs if args.input_frames is None else args.input_frames
     mask = ['--masks', mask_kind, *location, '--mask-dilate', dilate]
     py = sys.executable
 
-    pass1, rel, completion = out / 'reconstruction', out / 'reliability', out / 'completion'
+    pass1, completion = out / 'reconstruction', out / 'completion'
     run(py, 'agt.recon.reconstruct', 'render', '--inputs', export, '--out', pass1, '--checkpoint-dir', ckpt, *mask,
         *(['--segformer', args.segformer] if args.segformer else []),
-        *(['--input-frames', 'all', '--no-tracking'] if dense else []),
-        '--online-v-semantics', 'camera_only', '--export-render-cameras', '--export-render-sky')
+        *(['--input-frames', *inputs] if inputs else []))
     if args.reconstruction_only:
         write_pngs(pass1, out / 'frames')
         return
-    run(py, 'agt.completion.reliability', '--pass1', pass1, '--inputs', export, '--out', rel, *mask)
-    run(args.completion_python, 'agt.completion.flux_fill', '--pass1', pass1, '--rel', rel, '--out', completion,
+    run(args.completion_python, 'agt.completion.flux_fill', '--pass1', pass1, '--out', completion,
         '--lora', ckpt / 'agt_completion_lora.safetensors', *(['--base', args.flux] if args.flux else []))
     render_json = next(iter(sorted(pass1.glob('render.*.json'))))
     cap0, cap1, work, final = out / 'capture0', out / 'capture1', out / 'refinement', out / 'final'
     run(py, 'agt.refine.capture', '--render-json', render_json, '--out', cap0)
-    run(py, 'agt.refine.refine', 'run', '--capture', cap0, '--handoff', completion, '--rel', rel, '--work', work)
+    run(py, 'agt.refine.refine', 'run', '--capture', cap0, '--handoff', completion, '--work', work)
     run(py, 'agt.refine.capture', '--render-json', render_json, '--out', cap1, '--repaired', work / 'views')
     run(py, 'agt.refine.refine', 'final', '--capture', cap1, '--work', work, '--out', final, '--check-capture', cap0)
     if not args.keep_captures:

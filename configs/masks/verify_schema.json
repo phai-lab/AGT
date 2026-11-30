@@ -15,7 +15,7 @@
         "properties": {
           "candidate_id": {"type": "integer", "minimum": 0},
           "opaque_hard": {"type": "string", "enum": ["yes", "no", "uncertain"]},
-          "category": {"type": "string", "enum": ["dashboard", "hood", "pillar", "mirror", "ornament", "device", "wiper", "paper", "cloth", "visor", "overlay", "other"]},
+          "category": {"type": "string", "enum": ["dashboard", "hood", "pillar", "mirror", "ornament", "device", "wiper", "paper", "cloth", "visor", "other"]},
           "reason": {"type": "string", "minLength": 1}
         },
         "required": ["candidate_id", "opaque_hard", "category", "reason"]

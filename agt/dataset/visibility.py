@@ -17,7 +17,6 @@ SEMANTICS = 'camera-occluder only; scene self-occlusion not modelled'
 RECIPE = 'camera_only_v2'
 SOURCE_POLICY = 'occluder_policy_hard_v1'
 OFFSET_RADIUS = 20
-TOLERANCES = {.05: 'strict'}
 SOURCE = 'waymo'
 DGGT_CHECKPOINT = 'https://huggingface.co/xiaomi-research/dggt/resolve/main/model_latest_waymo.pt'
 DGGT_UNUSED_HEADS = ('point_head', 'semantic_head')
@@ -180,19 +179,18 @@ def pair_bits(depth, K, c2w, occluder, *, offsets, device='cuda'):
     count, h, w = depth.shape
     source_occluder = torch.as_tensor(np.broadcast_to(occluder, (count, h, w)).copy(), dtype=torch.float64, device=device)
     pixels = np.arange(h*w, dtype=np.int32)
-    packed = {name: np.zeros((count, len(offsets), (len(pixels)+7)//8), np.uint8) for name in TOLERANCES.values()}
+    packed = np.zeros((count, len(offsets), (len(pixels)+7)//8), np.uint8)
     for j in range(count):
         lo, hi = max(0, j-radius), min(count, j+radius+1)
-        for tolerance, name in TOLERANCES.items():
-            result = visibility_camera(depth[None, lo:hi], K[None, lo:hi], c2w[None, lo:hi],
-                torch.ones((1, hi-lo, h, w), dtype=torch.bool, device=device), [j-lo],
-                alpha=source_occluder[None, lo:hi], z_tol=tolerance)
-            selected = result['bits'][0].reshape(hi-lo, h*w).cpu().numpy()
-            bits = np.packbits(selected, axis=-1, bitorder='little')
-            for t in range(lo, hi):
-                if t != j:
-                    packed[name][t, offsets.index(j-t)] = bits[t-lo]
-    return packed
+        result = visibility_camera(depth[None, lo:hi], K[None, lo:hi], c2w[None, lo:hi],
+            torch.ones((1, hi-lo, h, w), dtype=torch.bool, device=device), [j-lo],
+            alpha=source_occluder[None, lo:hi])
+        selected = result['bits'][0].reshape(hi-lo, h*w).cpu().numpy()
+        bits = np.packbits(selected, axis=-1, bitorder='little')
+        for t in range(lo, hi):
+            if t != j:
+                packed[t, offsets.index(j-t)] = bits[t-lo]
+    return {'strict': packed}
 
 
 def write_cache(path, identity, packed, scales, K, c2w, owners, *, timings=None):
@@ -220,7 +218,7 @@ def write_cache(path, identity, packed, scales, K, c2w, owners, *, timings=None)
 
 def manifest(offsets) -> dict:
     return {'schema': SCHEMA, 'label_id': LABEL_ID, 'implementation_version': LABEL_ID, 'recipe': RECIPE,
-            'visibility_semantics': SEMANTICS, 'depth_consistency': False, 'tolerance': None,
+            'visibility_semantics': SEMANTICS, 'depth_consistency': False,
             'source_alpha_tolerance': .1, 'source_filter_label': SOURCE_POLICY,
             'offsets_by_source': {SOURCE: list(offsets)},
             'storage': 'strict[frame, offset, ceil(H*W/8)] little bit order; all target pixels',

@@ -33,6 +33,7 @@ def build_model(config=None, checkpoint=None, checkpoint_dir=None):
     add_dggt_to_path()
     from dggt.models.vggt import VGGT
     model = VGGT(img_size=config['img_size'], patch_size=config['patch_size'], embed_dim=config['embed_dim'])
+    model.track_head = None
     for name in config['removed_heads']:
         setattr(model, name, None)
     state = load_file(str(resolve_checkpoint(config, checkpoint, checkpoint_dir)))

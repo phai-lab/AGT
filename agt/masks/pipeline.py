@@ -15,7 +15,6 @@ from .verify import build_pages, read_proposals, read_verdicts, send_page, write
 SCHEMA = "clip_masks_v1"
 CONTEXT_POSITIONS = [0, 5, 10, 15]
 GRID = (518, 294)
-OVERLAY_COLOUR = (255, 0, 255)
 
 
 def load_config(path) -> dict:
@@ -112,11 +111,9 @@ def frame_mask(directory: Path, config: dict) -> dict:
     verdict_of = read_verdicts(directory, p["kept"])
     a = assemble_entities(p["raw"], p["kept"], verdict_of, post)
     target = grid_masks(a["repaired"], a["roles"], GRID, bottom_ratio=post["bottom_opaque_ratio"], edge_settings=post["panel_edge"])
-    overlay_indices = [i for i, entity in enumerate(a["entities"]) if entity["category"] == "overlay"]
-    overlay = np.any(target["entities"][overlay_indices], axis=0).astype(np.uint8)
-    np.savez_compressed(directory / "frame_mask.npz", solid_mask_hard=target["mask"], overlay_hard=overlay)
-    return {"mask": target["mask"], "overlay": overlay,
-            "stats": {"raw_candidates": len(p["raw"]), "candidates": len(p["kept"]), "overlay_yes": len(overlay_indices),
+    np.savez_compressed(directory / "frame_mask.npz", solid_mask_hard=target["mask"])
+    return {"mask": target["mask"],
+            "stats": {"raw_candidates": len(p["raw"]), "candidates": len(p["kept"]),
                       "no_candidates": not p["kept"], **a["summary"]}}
 
 
@@ -145,9 +142,8 @@ def finish(export, out, config: dict, clips=None) -> dict:
                       "frame_vote_iou": [iou(m, occluder) for m in per_frame],
                       "no_candidate_positions": [f["position"] for f, s in zip(clip_frames, frame_stats) if s["no_candidates"]],
                       "no_accepted_positions": [f["position"] for f, s in zip(clip_frames, frame_stats) if s["yes"] == 0],
-                      "verified_yes": sum(s["yes"] for s in frame_stats),
-                      "verified_overlay_yes": sum(s["overlay_yes"] for s in frame_stats), "per_frame": frame_stats}
-        qc_image(out / "qc" / f"{cid}.png", cid, clip_frames, occluder, per_frame, [r["overlay"] for r in results], frame_stats)
+                      "verified_yes": sum(s["yes"] for s in frame_stats), "per_frame": frame_stats}
+        qc_image(out / "qc" / f"{cid}.png", cid, clip_frames, occluder, per_frame, frame_stats)
         done.append(cid)
     write_json(out / "stats.json", stats)
     write_json(out / "manifest.json", {"schema": SCHEMA, "grid_hw": [GRID[1], GRID[0]], "context_positions": CONTEXT_POSITIONS,
@@ -155,21 +151,20 @@ def finish(export, out, config: dict, clips=None) -> dict:
     return {"stage": "finish", "clips": len(done), "out": str(out)}
 
 
-def qc_image(path: Path, cid: str, frames: list[dict], occluder, per_frame, overlays, frame_stats) -> None:
+def qc_image(path: Path, cid: str, frames: list[dict], occluder, per_frame, frame_stats) -> None:
     edge = outline(occluder.astype(bool))
     canvas = Image.new("RGB", (2 * GRID[0], 2 * (GRID[1] + 26) + 26), "#101820")
     draw = ImageDraw.Draw(canvas)
-    draw.text((6, 6), f"{cid} | RED: per-frame; GREEN: vote; MAGENTA: accepted overlay", fill="white")
+    draw.text((6, 6), f"{cid} | RED: per-frame; GREEN: vote", fill="white")
     for i, frame in enumerate(frames):
         with Image.open(frame["path"]) as im:
             rgb = np.asarray(im.convert("RGB").resize(GRID, Image.Resampling.BICUBIC)).copy()
         mask = per_frame[i].astype(bool)
         rgb[mask] = (rgb[mask] * .55 + np.array([255, 0, 0]) * .45).astype(np.uint8)
         rgb[edge] = [0, 255, 0]
-        rgb[outline(overlays[i].astype(bool))] = OVERLAY_COLOUR
         x, y = (i % 2) * GRID[0], 26 + (i // 2) * (GRID[1] + 26)
         s = frame_stats[i]
-        draw.text((x + 6, y + 6), f"pos {frame['position']:02d} | candidates {s['candidates']} | yes {s['yes']} | overlay {s['overlay_yes']}"
+        draw.text((x + 6, y + 6), f"pos {frame['position']:02d} | candidates {s['candidates']} | yes {s['yes']}"
                   + (" | NO CANDIDATES" if s["no_candidates"] else ""), fill="white")
         canvas.paste(Image.fromarray(rgb), (x, y + 26))
     canvas.save(path)

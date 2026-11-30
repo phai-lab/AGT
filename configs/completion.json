@@ -1,5 +1,4 @@
 {
-  "tau": 0.1,
   "position": 0,
   "base_model": "black-forest-labs/FLUX.1-Fill-dev",
   "base_revision": "358293da0354175698b67ec8299acf928313a78a",

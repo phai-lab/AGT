@@ -9,7 +9,6 @@ import numpy as np
 FRAMES = 20
 GRID = (518, 294)
 DEPTH_SEMANTICS = 'normalized_expected_camera_z'
-CONTEXT = [0, 5, 10, 15]
 
 
 def check_positions(positions) -> list:
@@ -43,26 +42,6 @@ def write_depth_clip(root, clip_id: str, depth, alpha, positions=None) -> None:
     temp = directory / 'depth.tmp.npz'
     np.savez_compressed(temp, depth=depth, alpha=alpha)
     temp.replace(directory / 'depth.npz')
-
-
-def write_input_depth(root, clip, depth, pose_enc, ext, K) -> dict:
-    root = Path(root) / clip['clip_id']
-    root.mkdir(parents=True, exist_ok=True)
-    arrays = {'depth': np.asarray(depth).astype('float16'), 'pose_enc': np.asarray(pose_enc, np.float32),
-              'ext': np.asarray(ext, np.float32), 'K': np.asarray(K, np.float32),
-              'context_positions': np.asarray(CONTEXT)}
-    if arrays['depth'].shape[0] != 4 or not np.isfinite(arrays['depth']).all() or np.any(arrays['depth'] <= 0):
-        raise ValueError('input depth must be finite positive float16 [4,H,W]')
-    temp = root / '.input_depth.npz'
-    np.savez_compressed(temp, **arrays)
-    temp.replace(root / 'input_depth.npz')
-    record = {'file': 'input_depth.npz', 'clip_id': clip['clip_id'], 'context_positions': CONTEXT, 'dtype': 'float16',
-              'shape': list(arrays['depth'].shape),
-              'semantics': 'depth head camera z, unaligned; ext world-to-camera; not Gaussian expected depth'}
-    temp = root / '.input_depth.json'
-    temp.write_text(json.dumps(record, indent=1) + '\n')
-    temp.replace(root / 'input_depth.json')
-    return record
 
 
 def write_meta(root, clips, positions, extra=None) -> dict:

@@ -20,28 +20,28 @@ def frame_times(frames_meta) -> dict:
     if len(start) < 2 or not np.all(np.diff(start) > 0) or np.any(end < start):
         raise ValueError('Frame timestamps must be strictly increasing with end >= start')
     mid = (start.astype(np.float64) + end) / 2
-    tau = mid - mid[0]
-    period = float(tau[-1] / (len(tau) - 1))
-    return {'start_us': start, 'end_us': end, 'mid_us': mid, 'tau_us': tau, 'period_us': period,
-            'duration_us': period * len(tau)}
+    elapsed = mid - mid[0]
+    period = float(elapsed[-1] / (len(elapsed) - 1))
+    return {'start_us': start, 'end_us': end, 'mid_us': mid, 'elapsed_us': elapsed, 'period_us': period,
+            'duration_us': period * len(elapsed)}
 
 
-def nearest_frames(tau_us: np.ndarray, targets_us) -> tuple:
+def nearest_frames(elapsed_us: np.ndarray, targets_us) -> tuple:
     targets = np.asarray(targets_us, dtype=np.float64)
-    right = np.clip(np.searchsorted(tau_us, targets), 1, len(tau_us) - 1)
+    right = np.clip(np.searchsorted(elapsed_us, targets), 1, len(elapsed_us) - 1)
     left = right - 1
-    pick = np.where(np.abs(tau_us[left] - targets) <= np.abs(tau_us[right] - targets), left, right)
-    return pick.astype(np.int64), np.abs(tau_us[pick] - targets)
+    pick = np.where(np.abs(elapsed_us[left] - targets) <= np.abs(elapsed_us[right] - targets), left, right)
+    return pick.astype(np.int64), np.abs(elapsed_us[pick] - targets)
 
 
 def selection_tolerance_us(period_us: float, tolerance_us: float | None = None) -> float:
     return float(period_us) / 2 if tolerance_us is None else float(tolerance_us)
 
 
-def select_frames(tau_us: np.ndarray, targets_us, period_us: float, tolerance_us: float | None = None) -> tuple:
+def select_frames(elapsed_us: np.ndarray, targets_us, period_us: float, tolerance_us: float | None = None) -> tuple:
     tol = selection_tolerance_us(period_us, tolerance_us)
     targets = np.asarray(targets_us, dtype=np.float64)
-    pick, error = nearest_frames(tau_us, targets)
+    pick, error = nearest_frames(elapsed_us, targets)
     far = error > tol
     rules = ([RULE_NO_FRAME] if np.any(far) else []) + ([RULE_SAME_FRAME] if np.any(np.diff(pick) <= 0) else [])
     if rules:
@@ -68,7 +68,7 @@ def build_clips(protocol: ClipProtocol, record, frames_meta, *, sample_id: str |
     clips = []
     for start_us in protocol.window_starts_us(times['duration_us'], times['period_us']):
         try:
-            idx, error = select_frames(times['tau_us'], start_us + offsets, times['period_us'], tolerance_us)
+            idx, error = select_frames(times['elapsed_us'], start_us + offsets, times['period_us'], tolerance_us)
         except FrameSelectionError as exc:
             if skipped is None:
                 raise

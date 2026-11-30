@@ -2,7 +2,7 @@
   "img_size": 518,
   "patch_size": 14,
   "embed_dim": 1024,
-  "removed_heads": ["point_head", "semantic_head", "track_head"],
+  "removed_heads": ["point_head", "semantic_head"],
   "visibility_gating": true,
   "visibility_depth_tolerance": 0.05,
   "scale_cap": 0.3,

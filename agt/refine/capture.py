@@ -39,17 +39,17 @@ def capture(a):
             current['cid'] = c
             yield c
     state = {}
-    orig_tracked, orig_render = R.tracked_sources, R.render
+    orig_motion, orig_render = R.motion_sources, R.render
 
-    def tracked(tracker, ext, k, xyz, gs, dy, conf, mask, images, depth, seed, ctx):
+    def moved(motion_head, ext, k, xyz, gs, dy, conf, mask, images, depth, seed, ctx):
         rep = state.get('rep_images')
-        src, diag = orig_tracked(tracker, ext, k, xyz, gs, dy, conf, mask, images if rep is None else rep, depth, seed, ctx)
+        src, diag = orig_motion(motion_head, ext, k, xyz, gs, dy, conf, mask, images if rep is None else rep, depth, seed, ctx)
         if src is None:
             prev = R.previous_context(ctx, state['positions'])
             state['dy16'], state['bg16'] = dy[0, prev].float().cpu(), mask[0, prev].cpu()
         else:
             state['dy16'], state['bg16'] = src['dy_map'][0].float().cpu(), src['bg_mask'][0].cpu()
-        state['tracking_fallback'] = src is None
+        state['motion_fallback'] = src is None
         return src, diag
 
     def wrapped(model, images, sky, times, validity, target_times, target_positions, context_positions, **kw):
@@ -99,19 +99,19 @@ def capture(a):
         finally:
             runtime.predict, GR.rasterization = orig_pred, orig_ras
             model.sky_model.forward_with_new_pose = orig_sky
-        if kw.get('tracker') is None:
+        if kw.get('motion_head') is None:
             mask = (sky == 0)[None]
             prev = R.previous_context(context_positions, target_positions)
             state['dy16'], state['bg16'] = cap['dy4_used'][prev].float(), mask[0, prev].cpu()
-            state['tracking_fallback'] = True
+            state['motion_fallback'] = True
         n_static = len(context_positions) * images.shape[-2] * images.shape[-1]
         for j in range(len(target_positions)):
             n_dyn = cap['rgb_calls'][j]['opacities'].shape[0] - n_static
             if n_dyn != int(state['bg16'][j].sum()):
                 raise ValueError(f'{cid} p{j}: dynamic layer size {n_dyn} != source mask {int(state["bg16"][j].sum())}')
-        cap.update(gate_v=r[2]['gate_v'].cpu(), rgb_final=r[0].clamp(0, 1).float().cpu(), dy16=state['dy16'],
-                   bg16=state['bg16'], tracking_fallback=state['tracking_fallback'])
-        line = dict(captured=cid, calls=len(cap['rgb_calls']), tracking_fallback=state['tracking_fallback'])
+        cap.update(gate_v=r[2]['gate_v'].cpu(), unobserved=r[2]['unobserved'].cpu(), rgb_final=r[0].clamp(0, 1).float().cpu(),
+                   dy16=state['dy16'], bg16=state['bg16'], motion_fallback=state['motion_fallback'])
+        line = dict(captured=cid, calls=len(cap['rgb_calls']), motion_fallback=state['motion_fallback'])
         if a.pass1:
             with np.load(Path(a.pass1) / cid / 'frames.npz', allow_pickle=False) as h:
                 saved = h['rgb'].astype(np.float32)
@@ -124,7 +124,7 @@ def capture(a):
         return r
     if not clips:
         return
-    R._clips, R.render, R.tracked_sources = walk, wrapped, tracked
+    R._clips, R.render, R.motion_sources = walk, wrapped, moved
     R.run_finalize = lambda args: None
     shutil.rmtree(rerender, ignore_errors=True)
     R.main(argv)

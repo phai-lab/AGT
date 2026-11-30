@@ -8,7 +8,6 @@ from pathlib import Path
 import numpy as np
 
 from .handoff import write_handoff
-from .reliability import load_repair_mask
 
 CONFIG = Path(__file__).resolve().parents[2] / 'configs' / 'completion.json'
 GRID_HW = (294, 518)
@@ -131,17 +130,16 @@ def fix_frame(pipe, frame_u8, mask, prompt_embeds, pooled_prompt_embeds, samplin
 def main(argv=None):
     import torch
     p = argparse.ArgumentParser(prog='agt.completion.flux_fill')
-    p.add_argument('--pass1', required=True, help='first-pass output directory')
-    p.add_argument('--rel', required=True, help='reliability maps (agt.completion.reliability)')
+    p.add_argument('--pass1', required=True, help='reconstruction output directory (frames.npz, observability.npz)')
     p.add_argument('--out', required=True)
     p.add_argument('--config', default=str(CONFIG))
     p.add_argument('--base', default=None, help='FLUX.1-Fill-dev: local diffusers directory or hub id (default: config)')
     p.add_argument('--lora', default='checkpoints/agt_completion_lora.safetensors')
-    p.add_argument('--clips', nargs='+', help='clip ids (default: every clip of --rel)')
+    p.add_argument('--clips', nargs='+', help='clip ids (default: every clip of --pass1)')
     a = p.parse_args(argv)
     cfg = json.loads(Path(a.config).read_text())
     sampling, position = cfg['sampling'], cfg['position']
-    clips = a.clips or sorted(d.name for d in Path(a.rel).iterdir() if (d / 'reliability.npz').is_file())
+    clips = a.clips or sorted(d.name for d in Path(a.pass1).iterdir() if (d / 'observability.npz').is_file())
     out = Path(a.out)
     dev = torch.device('cuda:0')
     t0 = time.time()
@@ -151,14 +149,15 @@ def main(argv=None):
     for cid in clips:
         with np.load(Path(a.pass1) / cid / 'frames.npz', allow_pickle=False) as h:
             frame = h['rgb'][position].astype(np.float32)
-        mask = load_repair_mask(a.rel, cid, cfg['tau'])[position]
+        with np.load(Path(a.pass1) / cid / 'observability.npz', allow_pickle=False) as h:
+            mask = h['unobserved'][position].astype(bool)
         ti = time.time()
         fixed = fix_frame(pipe, to_u8(frame), mask, pe, ppe, sampling)
         fixed01 = fixed.astype(np.float32) / np.float32(255)
         meta = dict(clip_id=cid, generator='FLUX.1-Fill-dev' + (' + LoRA' if a.lora else ''), prompt=cfg['prompt'],
-                    sampling=sampling, dtype=cfg['dtype'], position=position, tau=cfg['tau'])
+                    sampling=sampling, dtype=cfg['dtype'], position=position)
         write_handoff(out / f'{cid}.npz', fixed01[None], mask[None], [position], meta)
-        print(json.dumps(dict(clip=cid, seconds=round(time.time() - ti, 1), repair_fraction=float(mask.mean()))), flush=True)
+        print(json.dumps(dict(clip=cid, seconds=round(time.time() - ti, 1), unobserved_fraction=float(mask.mean()))), flush=True)
 
 
 if __name__ == '__main__':

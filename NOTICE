@@ -8,5 +8,5 @@ University (DGGT, https://xiaomi-research.github.io/dggt/), licensed under the
 Apache License, Version 2.0. The used files are vendored, with a small patch, in
 third_party/dggt/ together with their original LICENSE and NOTICE files.
 
-See THIRD_PARTY_NOTICES.md for further third-party components and for the
-licences of the model weights this code downloads or loads at run time.
+The other vendored components keep their own licence files in
+third_party/dggt/third_party/.

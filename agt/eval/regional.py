@@ -53,20 +53,6 @@ def aggregate_region(frames, positions, *, min_pixels=MIN_PIXELS):
     return out
 
 
-def decomposition(errors, masks, positions):
-    parts = {}
-    E = masks['E'][positions]
-    total_pixels, total_sse = int(E.sum()), float(errors[positions][E].sum(dtype=np.float64))
-    for name in ('scene', 'observed', 'U'):
-        chosen = masks[name][positions]
-        pixels, sse = int(chosen.sum()), float(errors[positions][chosen].sum(dtype=np.float64))
-        parts[name] = dict(pixels=pixels, sse=sse, area_fraction=pixels / total_pixels if total_pixels else None,
-                           error_fraction=sse / total_sse if total_sse else None,
-                           mse=sse / pixels if pixels else None)
-    return dict(E_pixels=total_pixels, E_sse=total_sse,
-                E_mse=total_sse / total_pixels if total_pixels else None, regions=parts)
-
-
 class RegionScorer:
     def __init__(self, device='cpu', *, min_pixels=MIN_PIXELS):
         self.device, self.min_pixels = device, min_pixels
@@ -92,7 +78,7 @@ class RegionScorer:
             distance = self.lpips(net)(p * 2 - 1, g * 2 - 1)
             return float(weighted_mean(distance, w).item())
 
-    def score_region(self, pred, gt, mask, *, perceptual=True):
+    def score_region(self, pred, gt, mask, *, structural=True, perceptual=True):
         pred, gt, mask = np.clip(np.asarray(pred, np.float32), 0, 1), np.asarray(gt, np.float32), np.asarray(mask, bool)
         if pred.shape != gt.shape or mask.shape != pred.shape[:-1]:
             raise ValueError('mask shape must match every target frame, without channel axis')
@@ -103,19 +89,13 @@ class RegionScorer:
             f = dict(pixels=pixels, sse=float(err[m].sum(dtype=np.float64)), ssim=None, lpips=None)
             if pixels:
                 pm, gm = p * m[..., None], g * m[..., None]
-                f['ssim'] = float(ssim_map(pm, gm)[m].mean(dtype=np.float64))
+                if structural:
+                    f['ssim'] = float(ssim_map(pm, gm)[m].mean(dtype=np.float64))
                 if perceptual:
                     f['lpips'] = self.lpips_map(p, g, m)
             frames.append(f)
         return frames
 
-    def score(self, pred, gt_u8, regions, frame_sets, *, perceptual=True):
-        gt = gt_float(gt_u8)
-        result = {}
-        for name, mask in regions.masks.items():
-            frames = self.score_region(pred, gt, mask, perceptual=perceptual)
-            result[name] = dict(frames=frames, sets={fs: aggregate_region(frames, ps, min_pixels=self.min_pixels)
-                                                    for fs, ps in frame_sets.items()})
-        result['decomposition'] = {fs: decomposition(pixel_errors(pred, gt), regions.masks, ps)
-                                   for fs, ps in frame_sets.items()}
-        return result
+    def region(self, pred, gt_u8, mask, *, structural=True, perceptual=True):
+        frames = self.score_region(pred, gt_float(gt_u8), mask, structural=structural, perceptual=perceptual)
+        return aggregate_region(frames, range(len(frames)), min_pixels=self.min_pixels)

@@ -1,10 +1,4 @@
 {
-  "tau": 0.1,
-  "boundary_band": {
-    "band_px": 20,
-    "w_min": 0.02,
-    "n_groups": 16
-  },
   "optimizer": {
     "name": "Adam",
     "eps": 1e-15,

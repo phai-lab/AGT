@@ -34,12 +34,6 @@ sam3:
     - {phrase: card on the dashboard, role: object}
     - {phrase: sticker on the windshield, role: object}
     - {phrase: cloth on the dashboard, role: object}
-    - {phrase: watermark, role: object}
-    - {phrase: logo in the corner of the video, role: object}
-    - {phrase: TV channel logo, role: object}
-    - {phrase: timestamp text overlay, role: object}
-    - {phrase: on-screen text, role: object}
-    - {phrase: subtitle banner, role: object}
 
 verify:
   verifier: qwen

@@ -72,41 +72,24 @@ def frame_drmse(pred, gt, mask, *, alpha=None, eps):
             'a_nonpositive': bool(status == 'fit' and a <= 0)}
 
 
-def frame_metrics(pred, gt, mask, *, alpha=None, eps, regions=None):
+def frame_metrics(pred, gt, mask, *, alpha=None, eps):
     mask = np.asarray(mask, bool)
     fit = frame_drmse(pred, gt, mask, alpha=alpha, eps=eps)
     gt = np.asarray(gt, np.float64)
     missing = np.ones(mask.shape, bool) if pred is None else missing_mask(np.asarray(pred), alpha, eps)
     prediction = np.zeros_like(gt) if pred is None else np.asarray(pred, np.float64)
     aligned = fit['a'] * np.where(missing, 0., prediction) + fit['b']
-    global_mean = float(gt[mask].mean())
-    squared = np.where(missing, (gt-global_mean)**2, (aligned-gt)**2)
     relative = np.abs(aligned-gt) / np.where(mask, gt, 1.)
-    out = {}
-    for name, region in {'full': np.ones(mask.shape, bool), **(regions or {})}.items():
-        valid = mask & np.asarray(region, bool)
-        present = valid & ~missing
-        n, n_pred = int(valid.sum()), int(present.sum())
-        value = float(np.sqrt(squared[valid].mean())) if n else None
-        if name == 'full':
-            value = fit['value']
-        out[name] = dict(drmse=value, absrel=float(relative[present].mean()) if n_pred else None,
-                         n_valid=n, n_pred=n_pred, n_missing=int((valid & missing).sum()))
-    return dict(fit=fit, regions=out)
+    present = mask & ~missing
+    return dict(fit=fit, rmse=fit['value'], absrel=float(relative[present].mean()) if present.any() else None)
 
 
-def aggregate(frames, positions):
-    selected = [frames[i] for i in positions if frames[i] is not None]
-    keys = sorted({key for frame in selected for key in frame['regions']})
+def aggregate(frames):
+    selected = [frame for frame in frames if frame is not None]
     out = {}
-    for key in keys:
-        items = [frame['regions'][key] for frame in selected]
-        entry = {field: sum(item[field] for item in items) for field in ('n_valid', 'n_pred', 'n_missing')}
-        for metric in ('drmse', 'absrel'):
-            values = [item[metric] for item in items if item[metric] is not None]
-            entry[metric] = sum(values)/len(values) if values else None
-            entry['n_frames_'+metric] = len(values)
-        out[key] = entry
+    for metric in ('rmse', 'absrel'):
+        values = [frame[metric] for frame in selected if frame[metric] is not None]
+        out[metric] = sum(values)/len(values) if values else None
     return out
 
 

@@ -3,7 +3,6 @@ import math
 import numpy as np
 
 METRICS = ('rgb_psnr', 'rgb_ssim', 'rgb_lpips')
-SCORED_FRAME_SETS = ('interp', 'recon')
 
 
 def scalar(value):
@@ -17,10 +16,6 @@ def number(value):
 def mean(values):
     values = [number(v) for v in values]
     return sum(values) / len(values)
-
-
-def aggregate_frames(values):
-    return {'value': scalar(mean(values)), 'n_frames': len(values)}
 
 
 def frame_metrics(img1, img2, loss_fn=None, metrics=METRICS):
@@ -77,10 +72,6 @@ class RGBScorer:
         with torch.inference_mode():
             return frame_metrics(img1, img2, self.lpips() if 'rgb_lpips' in metrics else None, metrics)
 
-    def score(self, pred, gt_u8, frame_sets, metrics=METRICS):
+    def score(self, pred, gt_u8, metrics=METRICS):
         per_frame = self.frames(pred, gt_u8, metrics)
-        result = {'frames': {m: [scalar(v) for v in values] for m, values in per_frame.items()}}
-        for m in metrics:
-            result[m] = {fs: aggregate_frames([per_frame[m][i] for i in positions])
-                         for fs, positions in frame_sets.items()}
-        return result
+        return {m: scalar(mean(values)) for m, values in per_frame.items()}

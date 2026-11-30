@@ -9,9 +9,7 @@
   "map_version": "v2",
   "scoring_mask": "ground_truth",
   "visibility": "gt_visibility_v2",
-  "tables": ["A1", "A2", "B", "depth_render", "depth_input"],
-  "hole_metrics": ["lpips", "dists", "kid", "fid"],
-  "void_width": 3,
+  "boundary_width": 3,
   "min_pixels": 49,
   "depth_alpha_eps": 0.001,
   "device": "cuda"
