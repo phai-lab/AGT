@@ -2,7 +2,7 @@
 
 # AGT: Amodal 4D Reconstruction from Obstructed Driving Videos
 
-[![arXiv](https://img.shields.io/badge/arXiv-coming%20soon-b31b1b.svg)](#citation)
+[![arXiv](https://img.shields.io/badge/arXiv-2612.12136-b31b1b.svg)](https://arxiv.org/abs/2612.12136)
 [![Project Page](https://img.shields.io/badge/Project-Page-2ea44f.svg)](https://agt4d.github.io/)
 [![Weights](https://img.shields.io/badge/%F0%9F%A4%97%20Weights-MRBSTUDIO%2FAGT-ffcc4d.svg)](https://huggingface.co/MRBSTUDIO/AGT)
 [![Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Dataset-AmodalDrive-ffcc4d.svg)](https://huggingface.co/datasets/MRBSTUDIO/AmodalDrive)
@@ -216,11 +216,14 @@ AGT/
 ## Citation
 
 ```bibtex
-@misc{bi2026agt,
-  title  = {AGT: Amodal 4D Reconstruction from Obstructed Driving Videos},
-  author = {Bi, Bodong and Chen, Nuo and Xu, Hongyu and Kong, Xiaoqiang and Huang, Baoru and Nguyen, Anh and Zhou, Yang and Fan, Zhiwen},
-  year   = {2026},
-  note   = {arXiv preprint, coming soon}
+@misc{bi2026agtamodal4dreconstruction,
+      title={AGT: Amodal 4D Reconstruction from Obstructed Driving Videos},
+      author={Bodong Bi and Nuo Chen and Hongyu Xu and Xiaoqiang Kong and Baoru Huang and Anh Nguyen and Yang Zhou and Zhiwen Fan},
+      year={2026},
+      eprint={2612.12136},
+      archivePrefix={arXiv},
+      primaryClass={cs.CV},
+      url={https://arxiv.org/abs/2612.12136},
 }
 ```
 
